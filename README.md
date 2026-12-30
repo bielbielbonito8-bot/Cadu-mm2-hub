@@ -1,7 +1,5 @@
-
 -- =====================================================================
---  CADU HUB MM2  v2.4  (reescrito e corrigido)
---  GUI nova: janela redonda arrastavel, sidebar, abas, busca
+--  CADU HUB MM2  v2.4.2  (Silent Aim Anti-Parede + Fireflies + Fixes)
 -- =====================================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -12,38 +10,32 @@ local HttpService = game:GetService("HttpService")
 local CoreGui = game:GetService("CoreGui")
 local Workspace = game:GetService("Workspace")
 local Lighting = game:GetService("Lighting")
+local TeleportService = game:GetService("TeleportService")
 
 local LocalPlayer = Players.LocalPlayer
 local Camera = Workspace.CurrentCamera
 local CONFIG_FILE = "CaduHub_MM2_Config.json"
 
--- Limpa versoes antigas (Nexus / Cadu)
-for _, n in ipairs({"CaduHubMain","NexusHubMain","CaduNotifyContainer","NexusNotifyContainer","CaduTracersGui","NexusTracersGui","CaduRoleAlert","NexusRoleAlert","CaduRoundTimer","NexusRoundTimer","ShootGui_Overlay_V19","CaduGrabGunBtn","NexusGrabGunBtn","CaduInvisBtn","NexusInvisBtn","CaduDesyncBtn","NexusDesyncBtn"}) do
+for _, n in ipairs({"CaduHubMain","NexusHubMain","CaduNotifyContainer","NexusNotifyContainer","CaduTracersGui","NexusTracersGui","CaduRoleAlert","NexusRoleAlert","CaduRoundTimer","NexusRoundTimer","ShootGui_Overlay_V19","CaduGrabGunBtn","NexusGrabGunBtn","CaduInvisBtn","NexusInvisBtn","CaduDesyncBtn","NexusDesyncBtn","CaduShootGui"}) do
     local old = CoreGui:FindFirstChild(n)
     if old then old:Destroy() end
 end
 if _G.CaduHubLoaded then return end
 _G.CaduHubLoaded = true
 
--- =====================================================================
--- CONFIG
--- =====================================================================
 local Config = {
-    -- Combat
     SilentAim=false, GunSilentAim=false, KnifeSilentAim=false, LeadShot=false, WallCheck=false,
     HitboxExpand=false, HitboxSize=4, HitboxVisible=false,
     KnifeHoming=false, KnifeTriggerDist=25, KnifeAura=false, KnifeAuraDist=15, KnifeLegitMode=false,
-    -- Player
     WalkSpeedEnabled=false, WalkSpeedValue=24, JumpPowerEnabled=false, JumpPowerValue=80,
     InfiniteJump=false, Noclip=false, FlyEnabled=false, FlySpeed=50, FullBright=false,
     AntiFling=false, SecondLife=false, AntiSilentAim=false, AntiSilentAimKey="X",
     DesyncEnabled=false, ShowDesyncBtn=false,
     AutoGrabGun=false, ShowGrabBtn=false, GrabDistance=15, ShowInvisBtn=false,
-    -- Notificacoes / Misc
     NotifyRoles=false, NotifyGunPickup=false, NotifyGunDrop=false,
     InstantRole=false, DisableFootstep=false, ShowRoundTimer=false, AutoPrankBomb=false,
+    Fireflies=false, -- NOVO
     CoinsReach=false, AutoFarmCoins=false, CoinsRemove=false, OptimizerCoins=false,
-    -- ESP (por cargo: Fill, Outline, Tracer, Name, Dist)
     Murder_Fill=false, Murder_Outline=false, Murder_Tracer=false, Murder_Name=false, Murder_Dist=false,
     Sheriff_Fill=false, Sheriff_Outline=false, Sheriff_Tracer=false, Sheriff_Name=false, Sheriff_Dist=false,
     Hero_Fill=false, Hero_Outline=false, Hero_Tracer=false, Hero_Name=false, Hero_Dist=false,
@@ -51,9 +43,7 @@ local Config = {
     Lobby_Fill=false, Lobby_Outline=false, Lobby_Tracer=false, Lobby_Name=false, Lobby_Dist=false,
     Gun_Fill=false, Gun_Outline=false, Gun_Name=false, Gun_Dist=false, Gun_Tracer=false,
     FillTransparency=0.5, OutlineTransparency=0,
-    -- Fling
     FlingSheriff=false, FlingMurderer=false, FlingHero=false, FlingAll=false,
-    -- Temas / Gamepad
     CustomTheme="Cadu Roxo", GamepadEnabled=false,
     SilentAimKey="ButtonR2", InvisibleKey="ButtonY", GrabGunKey="ButtonB",
     AutoPrankBombCooldown=0.6, PrankBombRadius=20, FovCircle=false, SilentAimFov=150,
@@ -78,9 +68,6 @@ local function LoadConfig()
 end
 LoadConfig()
 
--- =====================================================================
--- TEMAS
--- =====================================================================
 local Themes = {
     ["Cadu Roxo"] = {Background=Color3.fromRGB(18,16,28), Sidebar=Color3.fromRGB(24,20,38), Accent=Color3.fromRGB(150,90,255), AccentDark=Color3.fromRGB(90,45,180), Ghost=Color3.fromRGB(140,50,255), Text=Color3.fromRGB(255,255,255), TextDim=Color3.fromRGB(160,155,180), ItemBG=Color3.fromRGB(32,28,48), InputBG=Color3.fromRGB(14,12,22)},
     ["Original"]  = {Background=Color3.fromRGB(15,15,20), Sidebar=Color3.fromRGB(20,20,25), Accent=Color3.fromRGB(0,170,255), AccentDark=Color3.fromRGB(0,80,150), Ghost=Color3.fromRGB(140,50,255), Text=Color3.fromRGB(255,255,255), TextDim=Color3.fromRGB(150,150,150), ItemBG=Color3.fromRGB(30,30,35), InputBG=Color3.fromRGB(10,10,15)},
@@ -101,7 +88,6 @@ local RoleColors = {
     Lobby=Color3.fromRGB(150,150,150), Gun=Color3.fromRGB(255,255,255),
 }
 
--- Estado global
 local RoleCache = {}
 local tabs = {}
 local lastMyRole = "FORCE_RESET"
@@ -120,6 +106,7 @@ local coinsRemoveConn, optimizerCoinsConn = nil, nil
 local footstepConn, roundTimerGui, roundTimerConn = nil, nil, nil
 local secondLifeConn = nil
 local prankConn = nil
+local firefliesConn = nil -- NOVO
 local notifyOrder = 0
 local gamepadConns = {}
 local isRTPressed, lastRTTime = false, 0
@@ -131,16 +118,12 @@ end
 local originalHitboxSizes = {}
 local antiSilentAimData = {savedCFrame=nil, savedVelocity=nil}
 
--- Referencias de GUI (pre-declaradas p/ nao quebrar temas)
 local ScreenGui, MainFrame, Sidebar, TitleLabel, ToggleButton
 local ShootGui, ShootButton, ShootStroke
 local GrabFrame, GrabBtn, InvisFrame, InvisBtn, DesyncFrame, DesyncBtn, DesyncStroke
 local NotifyContainer, NotifyList
 local themeRows = {}
 
--- =====================================================================
--- HELPERS
--- =====================================================================
 local function AddCorner(inst, r) local c=Instance.new("UICorner") c.CornerRadius=UDim.new(0,r) c.Parent=inst return c end
 local function AddStroke(inst, col, th) local s=Instance.new("UIStroke") s.Color=col s.Thickness=th s.ApplyStrokeMode=Enum.ApplyStrokeMode.Border s.Parent=inst return s end
 
@@ -180,9 +163,6 @@ end
 
 local function MyRole() return RoleCache[LocalPlayer.Name] or "Lobby" end
 
--- =====================================================================
--- NOTIFICACOES
--- =====================================================================
 NotifyContainer = Instance.new("ScreenGui")
 NotifyContainer.Name = "CaduNotifyContainer"
 NotifyContainer.Parent = CoreGui
@@ -227,9 +207,6 @@ local function CaduNotify(title, text, duration)
     end)
 end
 
--- =====================================================================
--- ROLES
--- =====================================================================
 local function getRoles()
     if not playerDataRemote then
         local ok, r = pcall(function() return ReplicatedStorage:FindFirstChild("GetPlayerData", true) end)
@@ -292,7 +269,6 @@ task.spawn(function()
     end
 end)
 
--- Gun drop watcher
 local wasGunDropped = false
 task.spawn(function()
     while true do
@@ -322,7 +298,7 @@ task.spawn(function()
 end)
 
 -- =====================================================================
--- SILENT AIM (GUN)
+-- SILENT AIM (MELHORADO + ANTI-PAREDE)
 -- =====================================================================
 local function GetLeadPos(part)
     local pos = part.Position
@@ -354,12 +330,26 @@ local function GetAimPart(char)
     return char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
 end
 
+local function HasClearLineOfSight(origin, targetPos, char, targetChar)
+    local params = RaycastParams.new()
+    local excl = {char, targetChar}
+    local gd = Workspace:FindFirstChild("GunDrop", true) if gd then table.insert(excl, gd) end
+    params.FilterDescendantsInstances = excl
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.IgnoreWater = true
+    local dir = targetPos - origin
+    if dir.Magnitude < 1 then return true end
+    local hit = Workspace:Raycast(origin, dir, params)
+    return hit == nil
+end
+
 local function PerformSilentAimDirectly()
     if not Config.SilentAim then return false end
     local char = LocalPlayer.Character
     if not char then return false end
     local gun = FindGunTool()
     if not gun then CaduNotify("CADU AIM","Voce nao esta com a Gun!",2) return false end
+
     local targetPlr = nil
     for name, role in pairs(RoleCache) do
         if role=="Murderer" then
@@ -368,76 +358,84 @@ local function PerformSilentAimDirectly()
         end
     end
     if not targetPlr then return false end
+
     local targetChar = targetPlr.Character
     local aimPart = GetAimPart(targetChar)
     if not aimPart then return false end
-    local targetRoot = targetChar.HumanoidRootPart
+
+    local targetPos = GetLeadPos(aimPart)
+    local origin = Camera.CFrame.Position
+
+    -- CORREÇÃO ANTI-PAREDE: bloqueia o tiro se houver parede no meio
     if Config.WallCheck then
-        local origin = Camera.CFrame.Position
-        local dir = aimPart.Position - origin
-        local params = RaycastParams.new()
-        local excl = {char, targetChar}
-        local gd = Workspace:FindFirstChild("GunDrop", true) if gd then table.insert(excl, gd) end
-        params.FilterDescendantsInstances = excl
-        params.FilterType = Enum.RaycastFilterType.Exclude
-        params.IgnoreWater = true
-        if Workspace:Raycast(origin, dir, params) then return false end
+        if not HasClearLineOfSight(origin, targetPos, char, targetChar) then
+            return false
+        end
     end
+
     local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
     local wasInBp = (bp and gun.Parent == bp)
     if wasInBp then
         local hum = char:FindFirstChildOfClass("Humanoid")
         if hum then hum:EquipTool(gun) task.wait(0.08) end
     end
-    local targetPos = GetLeadPos(aimPart)
+
     local shot = false
-    -- Metodo 1: Remote Shoot padrao do MM2 (2 CFrames)
     local shoot = gun:FindFirstChild("Shoot", true)
     if shoot and shoot:IsA("RemoteEvent") then
-        local ok = pcall(function() shoot:FireServer(CFrame.new(Camera.CFrame.Position, targetPos), CFrame.new(targetPos)) end)
+        local ok = pcall(function() shoot:FireServer(CFrame.new(origin, targetPos), CFrame.new(targetPos)) end)
         shot = ok
     end
-    -- Metodo 2: Remote dentro de Events (variacoes de executor/jogo)
     if not shot then
         local ev = gun:FindFirstChild("Events", true)
         local rem = ev and (ev:FindFirstChild("Shoot") or ev:FindFirstChild("Fire"))
         if rem and rem:IsA("RemoteEvent") then
-            shot = pcall(function() rem:FireServer(CFrame.new(Camera.CFrame.Position, targetPos), CFrame.new(targetPos)) end)
+            shot = pcall(function() rem:FireServer(CFrame.new(origin, targetPos), CFrame.new(targetPos)) end)
         end
     end
     if wasInBp and bp and gun.Parent==char then pcall(function() gun.Parent = bp end) end
     return shot
 end
 
--- Hook __namecall (Gun Silent Aim via Raycast) -- protegido, nao quebra no Arceus
+-- Hook __namecall (Raycast) com checagem de parede antes de redirecionar
 local oldNamecall = nil
 local function SetupNamecallHook()
     if oldNamecall or not (hookmetamethod and getnamecallmethod and checkcaller) then return end
-    oldNamecall = hookmetamethod(game, "__namecall", function(...)
-        local method = getnamecallmethod()
-        local args = {...}
-        local self = args[1]
-        if self==Workspace and not checkcaller() and method=="Raycast" then
-            local hit = nil
-            if Config.GunSilentAim then hit = closestHitPart
-            elseif Config.KnifeSilentAim and knifeEquipped then hit = closestKnifePart end
-            if hit and hit.Parent then
-                local origin = args[2]
-                if origin and args[3] and typeof(origin)=="Vector3" then
-                    local dir = (hit.Position - origin)
-                    if dir.Magnitude > 0 then
-                        args[3] = dir.Unit * 1000
-                        return oldNamecall(unpack(args))
+    local ok = pcall(function()
+        oldNamecall = hookmetamethod(game, "__namecall", function(...)
+            local method = getnamecallmethod()
+            local args = {...}
+            local self = args[1]
+            if self==Workspace and not checkcaller() and method=="Raycast" then
+                local hit = nil
+                if Config.GunSilentAim then hit = closestHitPart
+                elseif Config.KnifeSilentAim and knifeEquipped then hit = closestKnifePart end
+                if hit and hit.Parent then
+                    local origin = args[2]
+                    if origin and args[3] and typeof(origin)=="Vector3" then
+                        local dir = (hit.Position - origin)
+                        if dir.Magnitude > 0 then
+                            -- ANTI-PAREDE no Raycast: só redireciona se a linha estiver limpa
+                            local params = RaycastParams.new()
+                            params.FilterDescendantsInstances = {LocalPlayer.Character, hit.Parent}
+                            params.FilterType = Enum.RaycastFilterType.Exclude
+                            params.IgnoreWater = true
+                            local check = Workspace:Raycast(origin, dir, params)
+                            if not check then
+                                args[3] = dir.Unit * 1000
+                                return oldNamecall(unpack(args))
+                            end
+                        end
                     end
                 end
             end
-        end
-        return oldNamecall(...)
+            return oldNamecall(...)
+        end)
     end)
+    if not ok then warn("[Cadu] Hook __namecall falhou") end
 end
 pcall(SetupNamecallHook)
 
--- Knife Silent Aim: hook no Remote da faca (Events/KnifeThrown) -- re-hook ao equipar
 local hookedKnifeRemotes = {}
 local function HookKnifeThrown()
     local char = LocalPlayer.Character
@@ -464,7 +462,6 @@ local function HookKnifeThrown()
 end
 task.spawn(function() while true do pcall(HookKnifeThrown) task.wait(1) end end)
 
--- Atualiza alvos de silent aim (a cada frame, barato)
 RunService.RenderStepped:Connect(function()
     closestHitPart = nil
     if Config.GunSilentAim and (MyRole()=="Sheriff" or MyRole()=="Hero") then
@@ -501,7 +498,6 @@ RunService.RenderStepped:Connect(function()
     end
 end)
 
--- Detecta faca equipada
 task.spawn(function()
     while true do
         knifeEquipped = false
@@ -539,7 +535,6 @@ local function PerformGrabGun()
     return false
 end
 
--- Auto grab gun
 RunService.Heartbeat:Connect(function()
     if not Config.AutoGrabGun then return end
     if MyRole()=="Murderer" then return end
@@ -587,52 +582,33 @@ local function KillAll()
         CaduNotify("KILL ALL", "You must be the Murderer to use this!", 3)
         return
     end
-    
     local myChar = LocalPlayer.Character
     local knife = myChar and myChar:FindFirstChild("Knife")
-    
     if not knife then
-        knife = LocalPlayer.Backpack:FindFirstChild("Knife")
+        local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
+        knife = bp and bp:FindFirstChild("Knife")
     end
-    
     if knife and knife:FindFirstChild("Handle") then
         local killed = 0
-        
         for _, enemy in ipairs(Players:GetPlayers()) do
             if enemy ~= LocalPlayer and enemy.Character then
                 local eRoot = enemy.Character:FindFirstChild("HumanoidRootPart")
                 local eHum = enemy.Character:FindFirstChild("Humanoid")
                 local eRole = RoleCache[enemy.Name]
-                
                 if eRoot and eHum and eHum.Health > 0 and eRole ~= "Murderer" and eRole ~= "Lobby" then
                     eRoot.CFrame = knife.Handle.CFrame
                     eRoot.AssemblyLinearVelocity = Vector3.new(0,0,0)
                     eRoot.AssemblyAngularVelocity = Vector3.new(0,0,0)
-                    
                     local remote = GetKnifeRemote()
-                    if remote then
-                        pcall(function()
-                            remote:FireServer(eRoot)
-                        end)
-                    end
-                    
+                    if remote then pcall(function() remote:FireServer(eRoot) end) end
                     killed = killed + 1
-                    
-                    if Config.KnifeLegitMode then
-                        break
-                    end
+                    if Config.KnifeLegitMode then break end
                 end
             end
         end
-        
-        if killed > 0 then
-            CaduNotify("KILL ALL", "Attempted to kill " .. killed .. " players.", 3)
-        else
-            CaduNotify("KILL ALL", "No valid targets found.", 3)
-        end
-    else
-        CaduNotify("KILL ALL", "You need a knife!", 3)
-    end
+        if killed > 0 then CaduNotify("KILL ALL", "Attempted to kill " .. killed .. " players.", 3)
+        else CaduNotify("KILL ALL", "No valid targets found.", 3) end
+    else CaduNotify("KILL ALL", "You need a knife!", 3) end
 end
 
 task.spawn(function()
@@ -652,7 +628,6 @@ task.spawn(function()
                                 eroot.CFrame = knife.Handle.CFrame
                                 eroot.AssemblyLinearVelocity = Vector3.zero
                                 eroot.AssemblyAngularVelocity = Vector3.zero
-                                local remote = GetKnifeRemote()
                                 KnifeHitTarget(eroot)
                                 if Config.KnifeLegitMode then break end
                             end
@@ -686,7 +661,6 @@ RunService.RenderStepped:Connect(function()
                                 if (knifePos-eroot.Position).Magnitude <= (Config.KnifeTriggerDist or 25) then
                                     eroot.CFrame = CFrame.new(knifePos)
                                     eroot.AssemblyLinearVelocity = Vector3.zero
-                                    local remote = GetKnifeRemote()
                                     KnifeHitTarget(eroot)
                                     if Config.KnifeLegitMode then break end
                                 end
@@ -801,7 +775,6 @@ RunService.RenderStepped:Connect(function()
         Lighting.Brightness = savedLighting.Bright
         savedLighting = {}
     end
-
     local char = LocalPlayer.Character
     local root = char and char:FindFirstChild("HumanoidRootPart")
     if Config.FlyEnabled and root then
@@ -826,7 +799,7 @@ RunService.RenderStepped:Connect(function()
 end)
 
 -- =====================================================================
--- DESYNC / GHOST (base original restaurada)
+-- DESYNC / GHOST
 -- =====================================================================
 local function setTransparency(character, transparency)
     for _, part in pairs(character:GetDescendants()) do
@@ -847,9 +820,7 @@ end
 
 local function CreateGhostPartOrig(cframe)
     if ghostPart then ghostPart:Destroy() end
-    
     local ghostColor = Theme.Ghost
-    
     local ghost = Instance.new("Part")
     ghost.Name = "CaduDesyncGhost"
     ghost.Size = Vector3.new(4, 6, 4)
@@ -862,7 +833,6 @@ local function CreateGhostPartOrig(cframe)
     ghost.Transparency = 0
     ghost.CastShadow = false
     ghost.Parent = Workspace
-    
     local highlight = Instance.new("Highlight")
     highlight.Adornee = ghost
     highlight.FillColor = ghostColor
@@ -870,13 +840,11 @@ local function CreateGhostPartOrig(cframe)
     highlight.FillTransparency = 0.8
     highlight.OutlineTransparency = 0.2
     highlight.Parent = ghost
-    
     local bbGui = Instance.new("BillboardGui")
     bbGui.Adornee = ghost
     bbGui.Size = UDim2.new(0, 200, 0, 50)
     bbGui.StudsOffset = Vector3.new(0, 4, 0)
     bbGui.AlwaysOnTop = true
-    
     local txt = Instance.new("TextLabel", bbGui)
     txt.Size = UDim2.new(1, 0, 1, 0)
     txt.BackgroundTransparency = 1
@@ -886,68 +854,51 @@ local function CreateGhostPartOrig(cframe)
     txt.TextStrokeTransparency = 0
     txt.TextSize = 14
     bbGui.Parent = ghost
-    
     local info = TweenInfo.new(2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
     local tween = TweenService:Create(highlight, info, {FillTransparency = 0.5})
     tween:Play()
-    
     return ghost
 end
 
 local function ToggleDesync()
-    PlayClickSound()
+    PlayClick() -- CORRIGIDO
     desync_on = not desync_on
-    
     local character = LocalPlayer.Character
     if not character then return end
-    
     if desync_on then
         local originalCFrame = character.HumanoidRootPart.CFrame
-        
         desyncChair = Instance.new('Seat', Workspace)
         desyncChair.Anchored = false
         desyncChair.CanCollide = false
         desyncChair.Name = 'CaduDesyncChair'
         desyncChair.Transparency = 1
         desyncChair.CFrame = originalCFrame
-        
         local torso = character:FindFirstChild("Torso") or character:FindFirstChild("UpperTorso")
         if torso then
             desyncWeld = Instance.new("Weld", desyncChair)
             desyncWeld.Part0 = desyncChair
             desyncWeld.Part1 = torso
         end
-        
         setTransparency(character, 0)
         setHumanoidRootPartTransparency(character, 1)
-        
         ghostPart = CreateGhostPartOrig(originalCFrame)
-        
-        DesyncBtn.Text = "ACTIVE"
-        DesyncBtn.TextColor3 = Color3.fromRGB(0, 255, 150)
+        if DesyncBtn then
+            DesyncBtn.Text = "ACTIVE"
+            DesyncBtn.TextColor3 = Color3.fromRGB(0, 255, 150)
+        end
         if DesyncStroke then DesyncStroke.Color = Color3.fromRGB(0, 255, 150) end
-        
         CaduNotify("DESYNC", "Fake Position Enabled!", 3)
     else
-        if desyncChair then 
-            desyncChair:Destroy() 
-            desyncChair = nil 
-        end
-        
-        if ghostPart then 
-            ghostPart:Destroy() 
-            ghostPart = nil 
-        end
-        
+        if desyncChair then desyncChair:Destroy() desyncChair = nil end
+        if ghostPart then ghostPart:Destroy() ghostPart = nil end
         desyncWeld = nil
-        
         setTransparency(character, 0)
         setHumanoidRootPartTransparency(character, 1)
-        
-        DesyncBtn.Text = "DESYNC"
-        DesyncBtn.TextColor3 = Theme.Ghost
+        if DesyncBtn then
+            DesyncBtn.Text = "DESYNC"
+            DesyncBtn.TextColor3 = Theme.Ghost
+        end
         if DesyncStroke then DesyncStroke.Color = Theme.Ghost end
-        
         CaduNotify("DESYNC", "Fake Position Disabled!", 3)
     end
 end
@@ -1083,30 +1034,14 @@ local function ToggleFlingAll()
 end
 
 -- =====================================================================
--- ESP / TRACERS (v2.4 - refeito e corrigido)
+-- ESP / TRACERS
 -- =====================================================================
 local TracerGui = Instance.new("ScreenGui") TracerGui.Name="CaduTracersGui" TracerGui.Parent=CoreGui TracerGui.ResetOnSpawn=false TracerGui.ZIndexBehavior=Enum.ZIndexBehavior.Sibling
 local espCache = {}
 local gunTracerLine = nil
 local ghostTracerLine = nil
-
--- Mapa role do jogo -> prefixo das Config (Murderer_Fill nao existe, o certo e Murder_Fill)
-local ROLE_PREFIX = {
-    Murderer = "Murder",
-    Sheriff = "Sheriff",
-    Hero = "Hero",
-    Innocent = "Innocent",
-}
-
-local function EspColor(role)
-    return RoleColors[role] or RoleColors.Lobby
-end
-
-local function EspEnabledFor(role)
-    local prefix = ROLE_PREFIX[role] or "Lobby"
-    return Config[prefix.."_Fill"] or Config[prefix.."_Outline"] or Config[prefix.."_Tracer"]
-        or Config[prefix.."_Name"] or Config[prefix.."_Dist"]
-end
+local ROLE_PREFIX = { Murderer="Murder", Sheriff="Sheriff", Hero="Hero", Innocent="Innocent" }
+local function EspColor(role) return RoleColors[role] or RoleColors.Lobby end
 
 local function MakeTracerLine()
     local f = Instance.new("Frame")
@@ -1124,9 +1059,7 @@ local function UpdateLine(frame, fromPos, toPos, color)
     local a, onA = cam:WorldToViewportPoint(fromPos)
     local b, onB = cam:WorldToViewportPoint(toPos)
     if not (onA and onB) then frame.Visible=false return end
-    local p1 = Vector2.new(a.X, a.Y)
     local p2 = Vector2.new(b.X, b.Y)
-    -- tracer nasce do centro inferior da tela (padrao ESP)
     local startP = Vector2.new(cam.ViewportSize.X/2, cam.ViewportSize.Y)
     local mid = (startP + p2)/2
     local len = (p2 - startP).Magnitude
@@ -1189,7 +1122,6 @@ local function UpdateESP()
     local camPos = Camera.CFrame.Position
     local fillT = Config.FillTransparency or 0.5
     local outT = Config.OutlineTransparency or 0
-
     for _, plr in ipairs(Players:GetPlayers()) do
         if plr ~= LocalPlayer then
             local role = RoleCache[plr.Name] or "Lobby"
@@ -1198,19 +1130,15 @@ local function UpdateESP()
             local char = plr.Character
             local data = espCache[plr]
             if not data then data = {line = MakeTracerLine()} espCache[plr] = data end
-
-            local showFill    = Config[prefix.."_Fill"] == true
+            local showFill = Config[prefix.."_Fill"] == true
             local showOutline = Config[prefix.."_Outline"] == true
-            local showTracer  = Config[prefix.."_Tracer"] == true
-            local showName    = Config[prefix.."_Name"] == true
-            local showDist    = Config[prefix.."_Dist"] == true
-
+            local showTracer = Config[prefix.."_Tracer"] == true
+            local showName = Config[prefix.."_Name"] == true
+            local showDist = Config[prefix.."_Dist"] == true
             local root = char and char:FindFirstChild("HumanoidRootPart")
-            local hum  = char and char:FindFirstChildOfClass("Humanoid")
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
             local alive = hum and hum.Health > 0
-
             if char and root and alive then
-                -- Highlight (Fill / Outline)
                 local hl = char:FindFirstChild("CaduESP_Holder")
                 if showFill or showOutline then
                     if not hl then hl = GetHolder(char) end
@@ -1219,29 +1147,17 @@ local function UpdateESP()
                     hl.OutlineColor = color
                     hl.FillTransparency = showFill and fillT or 1
                     hl.OutlineTransparency = showOutline and outT or 1
-                elseif hl then
-                    hl.Enabled = false
-                end
-
-                -- Tracer
-                if showTracer then
-                    UpdateLine(data.line, camPos, root.Position, color)
-                else
-                    data.line.Visible = false
-                end
-
-                -- Nome / Distancia
+                elseif hl then hl.Enabled = false end
+                if showTracer then UpdateLine(data.line, camPos, root.Position, color)
+                else data.line.Visible = false end
                 local bb = root:FindFirstChild("CaduESP_Billboard")
                 if showName or showDist then
                     local parts = {}
                     if showName then table.insert(parts, "["..string.upper(role).."] "..plr.Name) end
                     if showDist then table.insert(parts, math.floor((root.Position-camPos).Magnitude).."m") end
                     SetBillboardText(root, "CaduESP_Billboard", table.concat(parts, "  "), color)
-                elseif bb then
-                    bb.Enabled = false
-                end
+                elseif bb then bb.Enabled = false end
             else
-                -- Sem personagem / morto: esconde tudo
                 data.line.Visible = false
                 if char then
                     local hl = char:FindFirstChild("CaduESP_Holder")
@@ -1254,14 +1170,10 @@ local function UpdateESP()
             end
         end
     end
-
-    -- Gun Drop ESP
     local gd = foundGunDrop
     if not gunTracerLine then gunTracerLine = MakeTracerLine() end
     local gdPart = gd
-    if gd and not gd:IsA("BasePart") then
-        gdPart = gd:FindFirstChildWhichIsA("BasePart", true)
-    end
+    if gd and not gd:IsA("BasePart") then gdPart = gd:FindFirstChildWhichIsA("BasePart", true) end
     if gdPart and gdPart.Parent then
         local hl = gdPart:FindFirstChild("CaduESP_Holder")
         if Config.Gun_Fill or Config.Gun_Outline then
@@ -1276,50 +1188,34 @@ local function UpdateESP()
             hl.OutlineColor = RoleColors.Gun
             hl.FillTransparency = Config.Gun_Fill and fillT or 1
             hl.OutlineTransparency = Config.Gun_Outline and outT or 1
-        elseif hl then
-            hl.Enabled = false
-        end
-        if Config.Gun_Tracer then
-            UpdateLine(gunTracerLine, camPos, gdPart.Position, RoleColors.Gun)
-        else
-            gunTracerLine.Visible = false
-        end
+        elseif hl then hl.Enabled = false end
+        if Config.Gun_Tracer then UpdateLine(gunTracerLine, camPos, gdPart.Position, RoleColors.Gun)
+        else gunTracerLine.Visible = false end
         local bb = gdPart:FindFirstChild("CaduESP_Billboard")
         if Config.Gun_Name or Config.Gun_Dist then
             local parts = {}
             if Config.Gun_Name then table.insert(parts, "[GUN]") end
             if Config.Gun_Dist then table.insert(parts, math.floor((gdPart.Position-camPos).Magnitude).."m") end
             SetBillboardText(gdPart, "CaduESP_Billboard", table.concat(parts, "  "), RoleColors.Gun)
-        elseif bb then
-            bb.Enabled = false
-        end
-    else
-        gunTracerLine.Visible = false
-    end
-
-    -- Ghost (Desync) tracer
+        elseif bb then bb.Enabled = false end
+    else gunTracerLine.Visible = false end
     if ghostPart and ghostPart.Parent and Config.DesyncEnabled then
         if not ghostTracerLine then ghostTracerLine = MakeTracerLine() end
         UpdateLine(ghostTracerLine, camPos, ghostPart.Position, Theme.Ghost)
-    elseif ghostTracerLine then
-        ghostTracerLine.Visible = false
-    end
+    elseif ghostTracerLine then ghostTracerLine.Visible = false end
 end
 
 local function AnyEspOn()
     local prefixes = {"Murder","Sheriff","Hero","Innocent","Lobby"}
     for _, prefix in ipairs(prefixes) do
-        if Config[prefix.."_Fill"] or Config[prefix.."_Outline"] or Config[prefix.."_Tracer"] or Config[prefix.."_Name"] or Config[prefix.."_Dist"] then
-            return true
-        end
+        if Config[prefix.."_Fill"] or Config[prefix.."_Outline"] or Config[prefix.."_Tracer"] or Config[prefix.."_Name"] or Config[prefix.."_Dist"] then return true end
     end
-    if Config.Gun_Fill or Config.Gun_Outline or Config.Gun_Tracer or Config.Gun_Name or Config.Gun_Dist then
-        return true
-    end
+    if Config.Gun_Fill or Config.Gun_Outline or Config.Gun_Tracer or Config.Gun_Name or Config.Gun_Dist then return true end
     return false
 end
 
 RunService.RenderStepped:Connect(function()
+    Camera = Workspace.CurrentCamera
     if AnyEspOn() then
         local ok, err = pcall(UpdateESP)
         if not ok then warn("[Cadu ESP]", err) end
@@ -1333,7 +1229,7 @@ Players.PlayerRemoving:Connect(function(plr)
 end)
 
 -- =====================================================================
--- COINS / AUTO FARM / OTIMIZACAO
+-- COINS / AUTO FARM
 -- =====================================================================
 local function ApplyCoinsRemove(state)
     if coinsRemoveConn then coinsRemoveConn:Disconnect() coinsRemoveConn=nil end
@@ -1388,112 +1284,80 @@ local function GetMap()
 end
 
 local function AutoFarmCoinsFunc()
-    local function GetMap()
-        while true do
-            for _, obj in ipairs(workspace:GetChildren()) do
-                if obj:GetAttribute("MapID") and obj:FindFirstChild("CoinContainer") then
-                    return obj
-                end
+    local function GetMapInternal()
+        while autoFarmRunning do
+            for _, obj in ipairs(Workspace:GetChildren()) do
+                if obj:GetAttribute("MapID") and obj:FindFirstChild("CoinContainer") then return obj end
             end
             task.wait(0.1)
         end
+        return nil
     end
-
     local function getNearest()
-        local map = GetMap()
+        local map = GetMapInternal()
+        if not map or not map:FindFirstChild("CoinContainer") then return nil end
         local closest, dist = nil, math.huge
-        
         local char = LocalPlayer.Character
-        if not char or not char:FindFirstChild("Humanoid") or char.Humanoid.Health <= 0 then
-            return nil
-        end
-        
+        if not char or not char:FindFirstChild("Humanoid") or char.Humanoid.Health <= 0 then return nil end
         local HRP = char:FindFirstChild("HumanoidRootPart")
         if not HRP then return nil end
-        
         for _, coin in ipairs(map.CoinContainer:GetChildren()) do
             local v = coin:FindFirstChild("CoinVisual")
             if v and not v:GetAttribute("Collected") then
                 local d = (HRP.Position - coin.Position).Magnitude
-                if d < dist then
-                    closest = coin
-                    dist = d
-                end
+                if d < dist then closest = coin dist = d end
             end
         end
         return closest
     end
-
     local function tp(hp)
         local char = LocalPlayer.Character
         if not char or not char:FindFirstChild("Humanoid") then return end
-        
         local HRP = char:FindFirstChild("HumanoidRootPart")
         local Humanoid = char:FindFirstChild("Humanoid")
         if not HRP or not Humanoid then return end
-        
-        if Humanoid.Health <= 0 then
-            autoFarmRunning = false
-            return
-        end
-        
+        if Humanoid.Health <= 0 then autoFarmRunning = false return end
         Humanoid:ChangeState(11)
         local d = (HRP.Position - hp.Position).Magnitude
         local t = TweenService:Create(HRP, TweenInfo.new(d / 25, Enum.EasingStyle.Linear), {CFrame = hp.CFrame})
         t:Play()
         t.Completed:Wait()
     end
-
     while autoFarmRunning and task.wait(0.1) do
         local char = LocalPlayer.Character
         if not char or not char:FindFirstChild("Humanoid") or char.Humanoid.Health <= 0 then
             autoFarmRunning = false
-            if Config.AutoFarmCoins then
-                Config.AutoFarmCoins = false
-            end
+            if Config.AutoFarmCoins then Config.AutoFarmCoins = false end
             break
         end
-        
         local target = getNearest()
         if target then
             tp(target)
             local v = target:FindFirstChild("CoinVisual")
             while v and not v:GetAttribute("Collected") and v.Parent do
-                local char = LocalPlayer.Character
-                if not char or not char:FindFirstChild("Humanoid") or char.Humanoid.Health <= 0 then
-                    autoFarmRunning = false
-                    break
-                end
-                
+                local char2 = LocalPlayer.Character
+                if not char2 or not char2:FindFirstChild("Humanoid") or char2.Humanoid.Health <= 0 then autoFarmRunning = false break end
                 local n = getNearest()
                 if n and n ~= target then break end
                 task.wait(0.1)
             end
-        else
-            task.wait(0.5)
-        end
+        else task.wait(0.5) end
     end
 end
 
+-- PRANK BOMB (INTACTO)
 local function ApplyAutoPrankBomb(state)
     if state then
-        if prankConn then
-            prankConn:Disconnect()
-        end
+        if prankConn then prankConn:Disconnect() end
         prankConn = Workspace.DescendantAdded:Connect(function(obj)
             if obj.Name == "Handle" then
                 task.spawn(function()
                     local creator = obj:WaitForChild("creator", 0.5)
                     if creator then
                         local donoDaBomba = false
-                        if creator:IsA("ObjectValue") and creator.Value == LocalPlayer then
-                            donoDaBomba = true
-                        elseif creator:IsA("StringValue") and creator.Value == LocalPlayer.Name then
-                            donoDaBomba = true
-                        elseif creator.Value == LocalPlayer.Name then
-                            donoDaBomba = true
-                        end
-
+                        if creator:IsA("ObjectValue") and creator.Value == LocalPlayer then donoDaBomba = true
+                        elseif creator:IsA("StringValue") and creator.Value == LocalPlayer.Name then donoDaBomba = true
+                        elseif creator.Value == LocalPlayer.Name then donoDaBomba = true end
                         if donoDaBomba then
                             local character = LocalPlayer.Character
                             if character then
@@ -1510,11 +1374,98 @@ local function ApplyAutoPrankBomb(state)
             end
         end)
     else
-        if prankConn then
-            prankConn:Disconnect()
-            prankConn = nil
-        end
+        if prankConn then prankConn:Disconnect() prankConn = nil end
     end
+end
+
+-- =====================================================================
+-- FIREFLIES (NOVO - VAGALUMES)
+-- Estrutura baseada no Prank Bomb: ao clicar com o pote equipado,
+-- a tampa (Lid/Cap/Tampa) vai direto para o pé do personagem.
+-- =====================================================================
+local function IsFireflyItemName(name)
+    local n = string.lower(tostring(name))
+    return n:find("firefly") or n:find("vagalume") or n:find("vagalumes") or n:find("jar") or n:find("pote")
+end
+
+local function IsLidName(name)
+    local n = string.lower(tostring(name))
+    return n == "lid" or n:find("lid") or n:find("tampa") or n:find("cap")
+end
+
+local function MoveLidToFeet(lidPart)
+    local char = LocalPlayer.Character
+    if not char then return end
+    local root = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Humanoid")
+    if not root then return end
+    local feetCFrame = root.CFrame * CFrame.new(0, -2.5, 0)
+    pcall(function()
+        if lidPart:IsA("BasePart") then
+            lidPart.CanCollide = false
+            lidPart.AssemblyLinearVelocity = Vector3.zero
+            lidPart.AssemblyAngularVelocity = Vector3.zero
+            lidPart.CFrame = feetCFrame
+        end
+    end)
+end
+
+local firefliesClickConn = nil
+local function ApplyFireflies(state)
+    -- Desconecta conexões antigas
+    if firefliesConn then pcall(function() firefliesConn:Disconnect() end) firefliesConn = nil end
+    if firefliesClickConn then pcall(function() firefliesClickConn:Disconnect() end) firefliesClickConn = nil end
+
+    if not state then return end
+
+    -- Observa quando a tampa (Lid) ou o objeto do pote é criado/movido
+    firefliesConn = Workspace.DescendantAdded:Connect(function(obj)
+        if IsLidName(obj.Name) or (obj:IsA("BasePart") and IsFireflyItemName(obj.Name)) then
+            task.spawn(function()
+                task.wait(0.05)
+                local character = LocalPlayer.Character
+                if not character then return end
+                -- Verifica se o item é do jogador (equipado ou na mochila)
+                local isMine = obj:IsDescendantOf(character)
+                if not isMine then
+                    local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
+                    if bp and obj:IsDescendantOf(bp) then isMine = true end
+                end
+                -- Se tiver creator/dono, verifica também
+                local creator = obj:FindFirstChild("creator")
+                if creator and creator.Value == LocalPlayer then isMine = true end
+                if isMine and obj:IsA("BasePart") then
+                    MoveLidToFeet(obj)
+                end
+            end)
+        end
+    end)
+
+    -- Ao clicar/tocar na tela com o item de vagalumes equipado
+    firefliesClickConn = UserInputService.InputBegan:Connect(function(input, gp)
+        if not Config.Fireflies then return end
+        if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+        local char = LocalPlayer.Character
+        if not char then return end
+        local equipped = char:FindFirstChildOfClass("Tool")
+        if not equipped then return end
+        if not IsFireflyItemName(equipped.Name) then return end
+
+        -- Procura a tampa dentro da tool ou no workspace perto do jogador
+        local lid = equipped:FindFirstChild("Lid", true) or equipped:FindFirstChild("Tampa", true) or equipped:FindFirstChild("Cap", true)
+        if not lid then
+            -- Procura em todo o workspace partes com nome Lid/Tampa/Cap ligadas ao player
+            for _, obj in ipairs(Workspace:GetDescendants()) do
+                if obj:IsA("BasePart") and IsLidName(obj.Name) then
+                    local creator = obj:FindFirstChild("creator")
+                    if creator and creator.Value == LocalPlayer then lid = obj break end
+                end
+            end
+        end
+        if lid and lid:IsA("BasePart") then
+            MoveLidToFeet(lid)
+            CaduNotify("FIREFLIES", "Lid moved to feet!", 2)
+        end
+    end)
 end
 
 local function ApplyDisableFootstep(state)
@@ -1547,21 +1498,22 @@ local function ApplyShowRoundTimer(state)
 end
 
 -- =====================================================================
--- BOTOES FLUTUANTES (Grab / Invis / Desync) + SHOOT
+-- BOTOES FLUTUANTES + SHOOT
 -- =====================================================================
 local function MakeFloatBtn(name, text, color, posY, callback)
     local gui = Instance.new("ScreenGui") gui.Name=name gui.Parent=CoreGui gui.IgnoreGuiInset=true gui.ResetOnSpawn=false
     local fr = Instance.new("Frame") fr.Size=UDim2.new(0,96,0,32) fr.Position=UDim2.new(0.75,0,posY,0) fr.BackgroundColor3=Theme.Background fr.BackgroundTransparency=0.3 fr.BorderSizePixel=0 fr.Visible=false fr.Parent=gui
-    AddCorner(fr,8) AddStroke(fr, color, 1.5)
+    local stroke = AddStroke(fr, color, 1.5)
+    AddCorner(fr,8)
     local btn = Instance.new("TextButton") btn.Size=UDim2.new(1,0,1,0) btn.BackgroundTransparency=1 btn.Text=text btn.TextColor3=color btn.Font=Enum.Font.GothamBlack btn.TextSize=11 btn.AutoButtonColor=false btn.Parent=fr
     btn.MouseButton1Click:Connect(function() callback(btn) end)
     MakeDraggable(fr, fr)
-    return fr, btn
+    return fr, btn, stroke
 end
 
 GrabFrame, GrabBtn = MakeFloatBtn("CaduGrabGunBtn","GRAB GUN",Theme.Accent,0.45, function() PerformGrabGun() end)
 InvisFrame, InvisBtn = MakeFloatBtn("CaduInvisBtn","INVISIBLE",Theme.Ghost,0.55, function() ToggleInvis() end)
-DesyncFrame, DesyncBtn = MakeFloatBtn("CaduDesyncBtn","DESYNC",Theme.Ghost,0.65, function() ToggleDesync() end)
+DesyncFrame, DesyncBtn, DesyncStroke = MakeFloatBtn("CaduDesyncBtn","DESYNC",Theme.Ghost,0.65, function() ToggleDesync() end)
 
 ShootGui = Instance.new("ScreenGui") ShootGui.Name="CaduShootGui" ShootGui.Parent=CoreGui ShootGui.Enabled=false ShootGui.ResetOnSpawn=false ShootGui.ZIndexBehavior=Enum.ZIndexBehavior.Sibling
 ShootButton = Instance.new("TextButton") ShootButton.Parent=ShootGui ShootButton.BackgroundColor3=Theme.Background ShootButton.BackgroundTransparency=0.4
@@ -1569,7 +1521,7 @@ ShootButton.Position=UDim2.new(0.65,0,0.6,0) ShootButton.Size=UDim2.new(0,220,0,
 ShootButton.Text="CADU AIM" ShootButton.TextColor3=Theme.Accent ShootButton.TextSize=24 ShootButton.AutoButtonColor=false
 AddCorner(ShootButton,12)
 ShootStroke = AddStroke(ShootButton, Theme.Accent, 2)
-local sg = Instance.new("UIGradient") sg.Color=ColorSequence.new{ColorSequenceKeypoint.new(0,Theme.Accent), ColorSequenceKeypoint.new(0.5,Color3.fromRGB(255,255,255)), ColorSequenceKeypoint.new(1,Theme.Accent)} sg.Rotation=45 sg.Parent=ShootStroke
+local sgGrad = Instance.new("UIGradient") sgGrad.Color=ColorSequence.new{ColorSequenceKeypoint.new(0,Theme.Accent), ColorSequenceKeypoint.new(0.5,Color3.fromRGB(255,255,255)), ColorSequenceKeypoint.new(1,Theme.Accent)} sgGrad.Rotation=45 sgGrad.Parent=ShootStroke
 MakeDraggable(ShootButton, ShootButton)
 ShootButton.MouseButton1Click:Connect(function()
     PlayClick()
@@ -1583,14 +1535,14 @@ ShootButton.MouseButton1Click:Connect(function()
 end)
 task.spawn(function()
     while ShootGui and ShootGui.Parent do
-        if ShootGui.Enabled then sg.Rotation = (sg.Rotation+2)%360 end
+        if ShootGui.Enabled then sgGrad.Rotation = (sgGrad.Rotation+2)%360 end
         task.wait(0.03)
     end
 end)
 if Config.SilentAim then ShootGui.Enabled=true end
 
 -- =====================================================================
--- GAMEPAD / TECLAS
+-- GAMEPAD / TECLAS / ANTI-SILENT
 -- =====================================================================
 local function GetKeyCode(str)
     if keyCodes[str] then return keyCodes[str] end
@@ -1629,91 +1581,83 @@ local function SetupGamepad()
     end)
 end
 
--- Anti Silent Aim (tecla X padrao) + atalhos
 UserInputService.InputBegan:Connect(function(input, gp)
     if gp then return end
-    local keyName = tostring(input.KeyCode):gsub("Enum.KeyCode.","")
-    -- Anti Silent Aim completo fica no bloco restaurado abaixo (hook __index)
     if input.KeyCode==Enum.KeyCode.RightShift then
         if MainFrame then MainFrame.Visible = not MainFrame.Visible end
     end
 end)
 
--- Hook para __index (spoof de CFrame)
 local oldIndex = nil
-oldIndex = hookmetamethod(game, "__index", newcclosure(function(self, key)
-    if Config.AntiSilentAim and not checkcaller() then
-        if key == "CFrame" and LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
-            local hum = LocalPlayer.Character:FindFirstChild("Humanoid")
-            if hum and hum.Health > 0 then
-                if self == LocalPlayer.Character.HumanoidRootPart then
-                    return antiSilentAimData.savedCFrame or CFrame.new()
-                elseif self == LocalPlayer.Character.Head then
-                    local root = LocalPlayer.Character.HumanoidRootPart
-                    if root and antiSilentAimData.savedCFrame then
-                        return antiSilentAimData.savedCFrame + Vector3.new(0, root.Size.Y/2 + 0.5, 0)
+pcall(function()
+    oldIndex = hookmetamethod(game, "__index", newcclosure(function(self, key)
+        if Config.AntiSilentAim and not checkcaller() then
+            if key == "CFrame" and LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
+                local hum = LocalPlayer.Character:FindFirstChild("Humanoid")
+                if hum and hum.Health > 0 then
+                    if self == LocalPlayer.Character.HumanoidRootPart then
+                        return antiSilentAimData.savedCFrame or CFrame.new()
+                    elseif self == LocalPlayer.Character.Head then
+                        local root = LocalPlayer.Character.HumanoidRootPart
+                        if root and antiSilentAimData.savedCFrame then
+                            return antiSilentAimData.savedCFrame + Vector3.new(0, root.Size.Y/2 + 0.5, 0)
+                        end
                     end
                 end
             end
         end
-    end
-    return oldIndex(self, key)
-end))
+        return oldIndex(self, key)
+    end))
+end)
 
--- Heartbeat loop para aplicar o desync
-RunService.Heartbeat:Connect(function()
-    if Config.AntiSilentAim then
-        local char = LocalPlayer.Character
-        if char then
-            local root = char:FindFirstChild("HumanoidRootPart")
-            local hum = char:FindFirstChild("Humanoid")
-            if root and hum and hum.Health > 0 then
-                -- Salva posição real
-                antiSilentAimData.savedCFrame = root.CFrame
-                antiSilentAimData.savedVelocity = root.AssemblyLinearVelocity
-
-                -- Aplica posição falsa (random jitter)
-                local fakeCFrame = root.CFrame * CFrame.new(0,0,0) * CFrame.Angles(
-                    math.rad(math.random(-18000,18000)/100),
-                    math.rad(math.random(-18000,18000)/100),
-                    math.rad(math.random(-18000,18000)/100)
-                )
-                root.CFrame = fakeCFrame
-                root.AssemblyLinearVelocity = Vector3.new(1,1,1) * 8192
-
-                RunService.RenderStepped:Wait()
-
-                -- Restaura posição real
-                root.CFrame = antiSilentAimData.savedCFrame
-                root.AssemblyLinearVelocity = antiSilentAimData.savedVelocity
+task.spawn(function()
+    while true do
+        if Config.AntiSilentAim then
+            local char = LocalPlayer.Character
+            if char then
+                local root = char:FindFirstChild("HumanoidRootPart")
+                local hum = char:FindFirstChild("Humanoid")
+                if root and hum and hum.Health > 0 then
+                    antiSilentAimData.savedCFrame = root.CFrame
+                    antiSilentAimData.savedVelocity = root.AssemblyLinearVelocity
+                    local fakeCFrame = root.CFrame * CFrame.Angles(
+                        math.rad(math.random(-18000,18000)/100),
+                        math.rad(math.random(-18000,18000)/100),
+                        math.rad(math.random(-18000,18000)/100)
+                    )
+                    root.CFrame = fakeCFrame
+                    root.AssemblyLinearVelocity = Vector3.new(1,1,1) * 8192
+                    RunService.RenderStepped:Wait()
+                    root.CFrame = antiSilentAimData.savedCFrame
+                    root.AssemblyLinearVelocity = antiSilentAimData.savedVelocity
+                end
             end
+        else
+            antiSilentAimData.savedCFrame = nil
+            antiSilentAimData.savedVelocity = nil
+            task.wait(0.1)
         end
-    else
-        -- Se desligado, apenas limpa os dados salvos
-        antiSilentAimData.savedCFrame = nil
-        antiSilentAimData.savedVelocity = nil
+        task.wait()
     end
 end)
 
--- Input para toggle via tecla e rejoin
 local function onInputBeganAntiSilent(input, gameProcessed)
     if gameProcessed then return end
-    if input.KeyCode == Enum.KeyCode[Config.AntiSilentAimKey] then
+    local ok, kc = pcall(function() return Enum.KeyCode[Config.AntiSilentAimKey] end)
+    if ok and input.KeyCode == kc then
         Config.AntiSilentAim = not Config.AntiSilentAim
         CaduNotify("ANTI SILENT AIM", Config.AntiSilentAim and "Ativado" or "Desativado", 2)
-    elseif input.KeyCode == Enum.KeyCode.Equal then -- tecla "="
-        game:GetService("TeleportService"):Teleport(game.PlaceId, LocalPlayer)
+    elseif input.KeyCode == Enum.KeyCode.Equal then
+        pcall(function() TeleportService:Teleport(game.PlaceId, LocalPlayer) end)
     end
 end
 UserInputService.InputBegan:Connect(onInputBeganAntiSilent)
 
-
 -- =====================================================================
--- NOVA GUI — CADU HUB MM2
+-- NOVA GUI
 -- =====================================================================
 ScreenGui = Instance.new("ScreenGui") ScreenGui.Name="CaduHubMain" ScreenGui.Parent=CoreGui ScreenGui.ResetOnSpawn=false ScreenGui.ZIndexBehavior=Enum.ZIndexBehavior.Sibling
 
--- Botao flutuante (logo)
 ToggleButton = Instance.new("ImageButton") ToggleButton.Parent=ScreenGui
 ToggleButton.Size=UDim2.new(0,48,0,48) ToggleButton.Position=UDim2.new(0.08,0,0.12,0)
 ToggleButton.BackgroundColor3=Theme.Sidebar ToggleButton.Image="rbxassetid://108999865215827"
@@ -1721,7 +1665,6 @@ ToggleButton.ScaleType=Enum.ScaleType.Fit ToggleButton.ZIndex=100 ToggleButton.A
 AddCorner(ToggleButton,14) AddStroke(ToggleButton, Theme.Accent, 2)
 MakeDraggable(ToggleButton, ToggleButton)
 
--- Janela principal
 MainFrame = Instance.new("Frame") MainFrame.AnchorPoint=Vector2.new(0.5,0.5)
 MainFrame.Size=UDim2.new(0,520,0,360) MainFrame.Position=UDim2.new(0.5,0,0.5,0)
 MainFrame.BackgroundColor3=Theme.Background MainFrame.Parent=ScreenGui MainFrame.ClipsDescendants=true MainFrame.ZIndex=10
@@ -1742,7 +1685,7 @@ TitleLabel = Instance.new("TextLabel") TitleLabel.Parent=Sidebar TitleLabel.Size
 TitleLabel.BackgroundTransparency=1 TitleLabel.Text="CADU HUB" TitleLabel.TextColor3=Theme.Accent TitleLabel.Font=Enum.Font.GothamBlack TitleLabel.TextSize=17 TitleLabel.ZIndex=12
 
 local subLabel = Instance.new("TextLabel") subLabel.Parent=Sidebar subLabel.Size=UDim2.new(1,0,0,16) subLabel.Position=UDim2.new(0,0,0,40)
-subLabel.BackgroundTransparency=1 subLabel.Text="MM2 - v2.4" subLabel.TextColor3=Theme.TextDim subLabel.Font=Enum.Font.GothamSemibold subLabel.TextSize=11 subLabel.ZIndex=12
+subLabel.BackgroundTransparency=1 subLabel.Text="MM2 - v2.4.2" subLabel.TextColor3=Theme.TextDim subLabel.Font=Enum.Font.GothamSemibold subLabel.TextSize=11 subLabel.ZIndex=12
 
 local tabList = Instance.new("Frame") tabList.Size=UDim2.new(1,0,1,-120) tabList.Position=UDim2.new(0,0,0,62) tabList.BackgroundTransparency=1 tabList.Parent=Sidebar tabList.ZIndex=11
 local tabLayout = Instance.new("UIListLayout") tabLayout.Padding=UDim.new(0,5) tabLayout.SortOrder=Enum.SortOrder.LayoutOrder tabLayout.Parent=tabList
@@ -1763,7 +1706,6 @@ ToggleButton.MouseButton1Click:Connect(function()
     end
 end)
 
--- Construtores de UI
 local layoutOrder = 0
 local function NextOrder() layoutOrder = layoutOrder + 1 return layoutOrder end
 
@@ -1803,7 +1745,6 @@ local function CreateToggle(parent, text, default, callback)
     AddCorner(fr,8)
     local lbl = Instance.new("TextLabel") lbl.Size=UDim2.new(0.75,0,1,0) lbl.Position=UDim2.new(0,10,0,0) lbl.BackgroundTransparency=1
     lbl.Text=text lbl.TextColor3=Theme.Text lbl.Font=Enum.Font.GothamSemibold lbl.TextSize=12 lbl.TextXAlignment=Enum.TextXAlignment.Left lbl.Parent=fr
-    -- switch pill
     local track = Instance.new("Frame") track.Size=UDim2.new(0,36,0,18) track.Position=UDim2.new(1,-44,0.5,-9) track.BackgroundColor3=default and Theme.Accent or Color3.fromRGB(60,60,70) track.BorderSizePixel=0 track.Parent=fr
     AddCorner(track,9)
     local knob = Instance.new("Frame") knob.Size=UDim2.new(0,14,0,14) knob.Position=default and UDim2.new(1,-16,0.5,-7) or UDim2.new(0,2,0.5,-7) knob.BackgroundColor3=Color3.fromRGB(255,255,255) knob.BorderSizePixel=0 knob.Parent=track
@@ -1835,22 +1776,6 @@ local function CreateButton(parent, text, callback)
         if callback then callback(btn, fr) end
     end)
     return btn
-end
-
-local function CreateInput(parent, text, placeholder, defaultVal, callback)
-    local fr = Instance.new("Frame") fr.Size=UDim2.new(1,-8,0,34) fr.BackgroundColor3=Theme.ItemBG fr.Parent=parent fr.LayoutOrder=NextOrder()
-    AddCorner(fr,8)
-    local lbl = Instance.new("TextLabel") lbl.Size=UDim2.new(0.55,0,1,0) lbl.Position=UDim2.new(0,10,0,0) lbl.BackgroundTransparency=1
-    lbl.Text=text lbl.TextColor3=Theme.Text lbl.Font=Enum.Font.GothamSemibold lbl.TextSize=12 lbl.TextXAlignment=Enum.TextXAlignment.Left lbl.Parent=fr
-    local box = Instance.new("TextBox") box.Size=UDim2.new(0.38,0,0,22) box.Position=UDim2.new(0.58,0,0.5,-11) box.BackgroundColor3=Theme.InputBG
-    box.Text=defaultVal or "" box.PlaceholderText=placeholder box.TextColor3=Theme.Accent box.Font=Enum.Font.GothamBold box.TextSize=11 box.Parent=fr
-    AddCorner(box,6) local st = AddStroke(box, Color3.fromRGB(60,60,80), 1)
-    box.Focused:Connect(function() TweenService:Create(st, TweenInfo.new(0.2), {Color=Theme.Accent}):Play() end)
-    box.FocusLost:Connect(function(enter)
-        TweenService:Create(st, TweenInfo.new(0.2), {Color=Color3.fromRGB(60,60,80)}):Play()
-        if callback then callback(box.Text) end
-    end)
-    return box
 end
 
 local function CreateSlider(parent, text, minv, maxv, default, callback)
@@ -1943,10 +1868,13 @@ local function CreateKeybind(parent, text, defaultVal, callback)
             if name~="Unknown" then
                 btn.Text=name btn.TextColor3=Theme.Accent st.Color=Theme.Accent listening=false
                 if callback then callback(name) end
+                if conn then conn:Disconnect() end
             end
         end
     end)
-    task.delay(30, function() if listening then listening=false btn.Text=defaultVal btn.TextColor3=Theme.Accent st.Color=Theme.Accent end end)
+    task.delay(30, function()
+        if listening then listening=false btn.Text=defaultVal btn.TextColor3=Theme.Accent st.Color=Theme.Accent end
+    end)
     return btn
 end
 
@@ -1956,9 +1884,6 @@ local function CreateLabel(parent, text, color)
     return lbl
 end
 
--- =====================================================================
--- APLICAR TEMA
--- =====================================================================
 local function ApplyTheme()
     if MainFrame then MainFrame.BackgroundColor3=Theme.Background local s=MainFrame:FindFirstChildOfClass("UIStroke") if s then s.Color=Theme.Accent end end
     if Sidebar then Sidebar.BackgroundColor3=Theme.Sidebar if sbCover then sbCover.BackgroundColor3=Theme.Sidebar end end
@@ -1986,36 +1911,29 @@ local function SetTheme(name)
 end
 
 -- =====================================================================
--- ABA COMBAT
+-- ABAS
 -- =====================================================================
 local TabCombat = CreateTab("COMBAT","")
 CreateSection(TabCombat, "Legit Mode")
 CreateToggle(TabCombat, "Legit Mode (1 Target Only)", Config.KnifeLegitMode, function(v) Config.KnifeLegitMode=v end)
-
 CreateSection(TabCombat, "Murderer (Knife)")
 CreateToggle(TabCombat, "Knife Throwing TP", Config.KnifeHoming, function(v) Config.KnifeHoming=v end)
 CreateToggle(TabCombat, "Knife Silent Aim", Config.KnifeSilentAim, function(v) Config.KnifeSilentAim=v end)
 CreateSlider(TabCombat, "Throw Trigger Distance", 5, 60, Config.KnifeTriggerDist, function(v) Config.KnifeTriggerDist=v end)
 CreateButton(TabCombat, "KILL ALL (MURDERER)", function() KillAll() end)
-
 CreateSection(TabCombat, "Knife Aura")
 CreateToggle(TabCombat, "Enable Knife Aura", Config.KnifeAura, function(v) Config.KnifeAura=v end)
 CreateSlider(TabCombat, "Aura Distance", 5, 40, Config.KnifeAuraDist, function(v) Config.KnifeAuraDist=v end)
-
 CreateSection(TabCombat, "Hitbox Expander")
 CreateToggle(TabCombat, "Enable Expand", Config.HitboxExpand, function(v) Config.HitboxExpand=v end)
 CreateSlider(TabCombat, "Hitbox Size", 2, 15, Config.HitboxSize, function(v) Config.HitboxSize=v end)
 CreateToggle(TabCombat, "Visible Hitbox", Config.HitboxVisible, function(v) Config.HitboxVisible=v end)
-
 CreateSection(TabCombat, "Sheriff / Hero (Gun)")
 CreateToggle(TabCombat, "Silent Aim (Button)", Config.SilentAim, function(v) Config.SilentAim=v ShootGui.Enabled=v end)
 CreateToggle(TabCombat, "Gun Silent Aim (Hook)", Config.GunSilentAim, function(v) Config.GunSilentAim=v end)
-CreateToggle(TabCombat, "Aim WallCheck", Config.WallCheck, function(v) Config.WallCheck=v end)
+CreateToggle(TabCombat, "Aim WallCheck (Anti-Parede)", Config.WallCheck, function(v) Config.WallCheck=v end)
 CreateToggle(TabCombat, "Lead Shot (Ping Predict)", Config.LeadShot, function(v) Config.LeadShot=v end)
 
--- =====================================================================
--- ABA VISUALS (ESP)
--- =====================================================================
 local TabVisuals = CreateTab("VISUALS","")
 CreateSection(TabVisuals, "Notifications")
 CreateToggle(TabVisuals, "Notify Roles (Murd/Sher)", Config.NotifyRoles, function(v) Config.NotifyRoles=v end)
@@ -2037,19 +1955,14 @@ EspSection("Hero (YELLOW)", "Hero", "amarelo")
 EspSection("Innocent (GREEN)", "Innocent", "verde")
 EspSection("Lobby / Dead (GREY)", "Lobby", "cinza")
 EspSection("Gun Drop", "Gun", "branco")
-
 CreateSection(TabVisuals, "Transparencies")
 CreateSlider(TabVisuals, "Fill Transparency x10", 0, 9, math.floor((Config.FillTransparency or 0.5)*10), function(v) Config.FillTransparency=v/10 end)
 CreateSlider(TabVisuals, "Outline Transparency x10", 0, 9, math.floor((Config.OutlineTransparency or 0)*10), function(v) Config.OutlineTransparency=v/10 end)
 
--- =====================================================================
--- ABA LEGIT / PLAYER
--- =====================================================================
 local TabLegit = CreateTab("PLAYER","")
 CreateSection(TabLegit, "Anti Silent Aim (Desync)")
 CreateToggle(TabLegit, "Enable Anti Silent Aim", Config.AntiSilentAim, function(v) Config.AntiSilentAim=v end)
 CreateKeybind(TabLegit, "Anti Silent Key", Config.AntiSilentAimKey, function(k) Config.AntiSilentAimKey=k end)
-
 CreateSection(TabLegit, "Fake Lag / Fake Pos")
 CreateToggle(TabLegit, "Enable Desync", Config.DesyncEnabled, function(v)
     Config.DesyncEnabled=v
@@ -2058,17 +1971,15 @@ end)
 CreateToggle(TabLegit, "Show Desync Button", Config.ShowDesyncBtn, function(v) Config.ShowDesyncBtn=v end)
 CreateButton(TabLegit, "TOGGLE DESYNC", function(btn)
     ToggleDesync()
-    btn.Text = desync_on and "DESYNC ACTIVE ✓" or "TOGGLE DESYNC"
+    btn.Text = desync_on and "DESYNC ACTIVE" or "TOGGLE DESYNC"
     task.delay(1.2, function() if btn then btn.Text="TOGGLE DESYNC" end end)
 end)
-
 CreateSection(TabLegit, "Fling")
 CreateButton(TabLegit, "FLING (SHERIFF)", function() ToggleFling("Sheriff") end)
 CreateButton(TabLegit, "FLING (MURDERER)", function() ToggleFling("Murderer") end)
 CreateButton(TabLegit, "FLING (HERO)", function() ToggleFling("Hero") end)
 CreateButton(TabLegit, "FLING ALL", function() ToggleFlingAll() end)
 CreateButton(TabLegit, "STOP FLING", function() StopFling() CaduNotify("FLING","Stopped!",2) end)
-
 CreateSection(TabLegit, "Fling Player (Select)")
 local playerList = Instance.new("ScrollingFrame") playerList.Size=UDim2.new(1,-8,0,100) playerList.BackgroundColor3=Theme.ItemBG playerList.Parent=TabLegit playerList.LayoutOrder=NextOrder()
 playerList.ScrollBarThickness=3 playerList.ScrollBarImageColor3=Theme.Accent playerList.AutomaticCanvasSize=Enum.AutomaticSize.Y playerList.CanvasSize=UDim2.new(0,0,0,0)
@@ -2106,20 +2017,16 @@ CreateButton(TabLegit, "FLING SELECTED PLAYER", function()
     else CaduNotify("FLING","Select a player first!",2) end
 end)
 CreateButton(TabLegit, "REFRESH PLAYER LIST", function() UpdatePlayerList() end)
-
 CreateSection(TabLegit, "Protection")
 CreateToggle(TabLegit, "Anti-Fling", Config.AntiFling, function(v) Config.AntiFling=v end)
 CreateToggle(TabLegit, "Second Life (Godmode)", Config.SecondLife, function(v) Config.SecondLife=v ApplySecondLife(v) end)
-
 CreateSection(TabLegit, "Prank Bomb")
 CreateToggle(TabLegit, "Auto Prank Bomb", Config.AutoPrankBomb, function(v) Config.AutoPrankBomb=v ApplyAutoPrankBomb(v) end)
-
 CreateSection(TabLegit, "Auto Grab")
 CreateToggle(TabLegit, "Auto Grab Gun", Config.AutoGrabGun, function(v) Config.AutoGrabGun=v end)
 CreateToggle(TabLegit, "Show Grab Floating Btn", Config.ShowGrabBtn, function(v) Config.ShowGrabBtn=v end)
 CreateButton(TabLegit, "FORCE GRAB GUN", function() PerformGrabGun() end)
 CreateSlider(TabLegit, "Grab Distance", 5, 40, Config.GrabDistance, function(v) Config.GrabDistance=v end)
-
 CreateSection(TabLegit, "Teleport")
 CreateButton(TabLegit, "TP TO MAP (RANDOM SPAWN)", function()
     PlayClick()
@@ -2133,32 +2040,27 @@ CreateButton(TabLegit, "TP TO MAP (RANDOM SPAWN)", function()
     local root = char and char:FindFirstChild("HumanoidRootPart")
     if root and sp then root.CFrame = CFrame.new(sp.Position + Vector3.new(0,3,0)) CaduNotify("TELEPORT","Teleported to map!",2) end
 end)
-
 CreateSection(TabLegit, "Ghost / Invisible")
 CreateToggle(TabLegit, "Show Ghost Button", Config.ShowInvisBtn, function(v) Config.ShowInvisBtn=v end)
 CreateButton(TabLegit, "TOGGLE INVISIBLE", function() ToggleInvis() end)
-
 CreateSection(TabLegit, "Movement Mods")
 CreateToggle(TabLegit, "Enable WalkSpeed", Config.WalkSpeedEnabled, function(v) Config.WalkSpeedEnabled=v end)
 CreateSlider(TabLegit, "WalkSpeed", 16, 100, Config.WalkSpeedValue, function(v) Config.WalkSpeedValue=v end)
 CreateToggle(TabLegit, "Enable JumpPower", Config.JumpPowerEnabled, function(v) Config.JumpPowerEnabled=v end)
 CreateSlider(TabLegit, "JumpPower", 50, 200, Config.JumpPowerValue, function(v) Config.JumpPowerValue=v end)
 
--- =====================================================================
--- ABA EXTRAS & TROLL (NOVO)
--- =====================================================================
 local TabExtras = CreateTab("EXTRAS","")
 CreateSection(TabExtras, "Player Extras")
 CreateToggle(TabExtras, "Infinite Jump", Config.InfiniteJump, function(v) Config.InfiniteJump=v end)
 CreateToggle(TabExtras, "Noclip (Atravessar Paredes)", Config.Noclip, function(v) Config.Noclip=v end)
-CreateToggle(TabExtras, "Fly (Voar) — WASD + Espaco/Ctrl", Config.FlyEnabled, function(v) Config.FlyEnabled=v end)
+CreateToggle(TabExtras, "Fly (Voar) - WASD + Espaco/Ctrl", Config.FlyEnabled, function(v) Config.FlyEnabled=v end)
 CreateSlider(TabExtras, "Fly Speed", 10, 200, Config.FlySpeed, function(v) Config.FlySpeed=v end)
-
 CreateSection(TabExtras, "Mundo / Visual")
 CreateToggle(TabExtras, "Fullbright (Luz Maxima)", Config.FullBright, function(v) Config.FullBright=v end)
 CreateToggle(TabExtras, "Show Round Timer", Config.ShowRoundTimer, function(v) Config.ShowRoundTimer=v ApplyShowRoundTimer(v) end)
 CreateToggle(TabExtras, "Disable Footstep Sounds", Config.DisableFootstep, function(v) Config.DisableFootstep=v ApplyDisableFootstep(v) end)
-
+CreateSection(TabExtras, "Fireflies (NOVO)")
+CreateToggle(TabExtras, "Fireflies (Vagalumes - Lid no Pé)", Config.Fireflies, function(v) Config.Fireflies=v ApplyFireflies(v) end)
 CreateSection(TabExtras, "Quick Actions")
 CreateButton(TabExtras, "RESET CHARACTER", function()
     local char = LocalPlayer.Character
@@ -2166,8 +2068,7 @@ CreateButton(TabExtras, "RESET CHARACTER", function()
     if hum then hum.Health=0 end
 end)
 CreateButton(TabExtras, "REJOIN SERVER", function()
-    local ts = game:GetService("TeleportService")
-    pcall(function() ts:Teleport(game.PlaceId, LocalPlayer) end)
+    pcall(function() TeleportService:Teleport(game.PlaceId, LocalPlayer) end)
 end)
 CreateButton(TabExtras, "ANTI-AFK (10s)", function()
     CaduNotify("ANTI-AFK","Ativado por 10 segundos.",2)
@@ -2184,13 +2085,9 @@ CreateButton(TabExtras, "ANTI-AFK (10s)", function()
 end)
 CreateLabel(TabExtras, "Dica: Fly usa WASD para mover, ESPACO sobe e CTRL desce. Noclip + Fly = atravessa o mapa inteiro.")
 
--- =====================================================================
--- ABA AUTO FARM
--- =====================================================================
 local TabAutoFarm = CreateTab("AUTO FARM","")
 CreateSection(TabAutoFarm, "Coins Reach")
 CreateToggle(TabAutoFarm, "Coins Reach (4x Size)", Config.CoinsReach, function(v) Config.CoinsReach=v ApplyCoinsReach(v) end)
-
 CreateSection(TabAutoFarm, "Auto Farm Coins")
 CreateToggle(TabAutoFarm, "Auto Farm Coins", Config.AutoFarmCoins, function(v)
     Config.AutoFarmCoins=v
@@ -2207,14 +2104,10 @@ CreateButton(TabAutoFarm, "FORCE STOP FARM", function(btn)
     if autoFarmThread then pcall(function() task.cancel(autoFarmThread) end) autoFarmThread=nil end
     btn.Text="STOPPED!" task.delay(1, function() if btn then btn.Text="FORCE STOP FARM" end end)
 end)
-
 CreateSection(TabAutoFarm, "Otimizacao de Coins")
 CreateToggle(TabAutoFarm, "Remove Coins (Visual)", Config.CoinsRemove, function(v) Config.CoinsRemove=v ApplyCoinsRemove(v) end)
 CreateToggle(TabAutoFarm, "Optimizer Coins (Plastic)", Config.OptimizerCoins, function(v) Config.OptimizerCoins=v ApplyOptimizerCoins(v) end)
 
--- =====================================================================
--- ABA GAMEPAD
--- =====================================================================
 local TabPad = CreateTab("GAMEPAD","")
 CreateSection(TabPad, "Gamepad")
 CreateToggle(TabPad, "Enable Gamepad", Config.GamepadEnabled, function(v) Config.GamepadEnabled=v SetupGamepad() end)
@@ -2223,9 +2116,6 @@ CreateKeybind(TabPad, "Invisible Key", Config.InvisibleKey, function(k) Config.I
 CreateKeybind(TabPad, "Grab Gun Key", Config.GrabGunKey, function(k) Config.GrabGunKey=k SetupGamepad() end)
 CreateLabel(TabPad, "Aperte o botao e pressione o botao do controle. Padrao: RT = Silent Aim, Y = Invisible, B = Grab Gun.")
 
--- =====================================================================
--- ABA SETTINGS
--- =====================================================================
 local TabSettings = CreateTab("SETTINGS","")
 CreateSection(TabSettings, "Tema da GUI")
 local themeNames = {}
@@ -2233,14 +2123,12 @@ for n in pairs(Themes) do table.insert(themeNames, n) end
 table.sort(themeNames)
 CreateDropdown(TabSettings, "Theme", themeNames, Config.CustomTheme, function(opt) SetTheme(opt) CaduNotify("TEMA", opt, 2) end)
 CreateLabel(TabSettings, "Temas disponiveis: Cadu Roxo (padrao), Original, Red, Blue, Verde, Purple, Yellow, Branco, Preto.")
-
 CreateSection(TabSettings, "Interface")
 CreateSlider(TabSettings, "UI Scale x10", 7, 15, math.floor((Config.UiScale or 1)*10), function(v)
     Config.UiScale = v/10
     if uiScale then uiScale.Scale = Config.UiScale end
 end)
 CreateToggle(TabSettings, "GUI Aberta ao Iniciar (padrao)", true, function(v) end)
-
 CreateSection(TabSettings, "Configuracoes")
 CreateButton(TabSettings, "SAVE CONFIG", function(btn)
     SaveConfig()
@@ -2268,12 +2156,9 @@ CreateButton(TabSettings, "UNLOAD SCRIPT", function()
     CaduNotify("CADU HUB","Script descarregado.",2)
 end)
 
--- =====================================================================
--- ABA UPDATES / CREDITOS
--- =====================================================================
 local TabUpdates = CreateTab("UPDATES","")
 CreateSection(TabUpdates, "Ultimas Atualizacoes")
-CreateLabel(TabUpdates, "CADU HUB MM2 v2.4\n- GUI nova (janela maior, switch, sliders e dropdowns)\n- Nova aba EXTRAS: Fly, Noclip, Infinite Jump, Fullbright\n- Aba GAMEPAD separada\n- Correcao: linha 1914 e todos os erros do Nexus\n- Hitbox restaura o tamanho ao desligar\n- Coins Reach / Optimizer corrigidos", Theme.Text)
+CreateLabel(TabUpdates, "CADU HUB MM2 v2.4.2\n- Silent Aim com Anti-Parede melhorado (nao atira mais na parede)\n- Nova funcao Fireflies (Vagalumes) - Lid vai direto pro pé\n- Corrigido PlayClickSound no Desync\n- TeleportService adicionado no topo\n- Protecao extra no Backpack/KillAll\n- Hooks protegidos com pcall", Theme.Text)
 CreateLabel(TabUpdates, "Aviso: Gun Silent Aim foca 100% no Murderer. Knife Silent Aim foca no centro da tela. Use com moderacao.")
 
 local TabCredits = CreateTab("CREDITOS","")
@@ -2292,6 +2177,7 @@ if Config.CoinsReach then ApplyCoinsReach(true) end
 if Config.CoinsRemove then ApplyCoinsRemove(true) end
 if Config.OptimizerCoins then ApplyOptimizerCoins(true) end
 if Config.AutoPrankBomb then ApplyAutoPrankBomb(true) end
+if Config.Fireflies then ApplyFireflies(true) end
 if Config.DisableFootstep then ApplyDisableFootstep(true) end
 if Config.ShowRoundTimer then ApplyShowRoundTimer(true) end
 if Config.GamepadEnabled then SetupGamepad() end
@@ -2301,7 +2187,6 @@ if Config.AutoFarmCoins then
 end
 ApplyTheme()
 
--- Auto-save periodico
 task.spawn(function()
     while ScreenGui and ScreenGui.Parent do
         SaveConfig()
@@ -2309,4 +2194,4 @@ task.spawn(function()
     end
 end)
 
-CaduNotify("CADU HUB MM2 v2.4", "Script carregado! Boa partida.", 4)
+CaduNotify("CADU HUB MM2 v2.4.2", "Script carregado! Boa partida.", 4)
