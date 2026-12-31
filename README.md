@@ -1,5 +1,5 @@
 -- =====================================================================
---  CADU HUB MM2  v2.4.2  (Silent Aim Anti-Parede + Fireflies + Fixes)
+--  CADU HUB MM2  v2.4.3  (Silent Aim Anti-Parede + Fireflies Corrigido)
 -- =====================================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -24,7 +24,7 @@ if _G.CaduHubLoaded then return end
 _G.CaduHubLoaded = true
 
 local Config = {
-    SilentAim=false, GunSilentAim=false, KnifeSilentAim=false, LeadShot=false, WallCheck=false,
+    SilentAim=false, GunSilentAim=false, KnifeSilentAim=false, LeadShot=false, WallCheck=true,
     HitboxExpand=false, HitboxSize=4, HitboxVisible=false,
     KnifeHoming=false, KnifeTriggerDist=25, KnifeAura=false, KnifeAuraDist=15, KnifeLegitMode=false,
     WalkSpeedEnabled=false, WalkSpeedValue=24, JumpPowerEnabled=false, JumpPowerValue=80,
@@ -34,7 +34,7 @@ local Config = {
     AutoGrabGun=false, ShowGrabBtn=false, GrabDistance=15, ShowInvisBtn=false,
     NotifyRoles=false, NotifyGunPickup=false, NotifyGunDrop=false,
     InstantRole=false, DisableFootstep=false, ShowRoundTimer=false, AutoPrankBomb=false,
-    Fireflies=false, -- NOVO
+    Fireflies=false,
     CoinsReach=false, AutoFarmCoins=false, CoinsRemove=false, OptimizerCoins=false,
     Murder_Fill=false, Murder_Outline=false, Murder_Tracer=false, Murder_Name=false, Murder_Dist=false,
     Sheriff_Fill=false, Sheriff_Outline=false, Sheriff_Tracer=false, Sheriff_Name=false, Sheriff_Dist=false,
@@ -106,7 +106,8 @@ local coinsRemoveConn, optimizerCoinsConn = nil, nil
 local footstepConn, roundTimerGui, roundTimerConn = nil, nil, nil
 local secondLifeConn = nil
 local prankConn = nil
-local firefliesConn = nil -- NOVO
+local firefliesConn = nil
+local firefliesClickConn = nil
 local notifyOrder = 0
 local gamepadConns = {}
 local isRTPressed, lastRTTime = false, 0
@@ -298,7 +299,7 @@ task.spawn(function()
 end)
 
 -- =====================================================================
--- SILENT AIM (MELHORADO + ANTI-PAREDE)
+-- SILENT AIM (MELHORADO + ANTI-PAREDE REAL)
 -- =====================================================================
 local function GetLeadPos(part)
     local pos = part.Position
@@ -332,7 +333,9 @@ end
 
 local function HasClearLineOfSight(origin, targetPos, char, targetChar)
     local params = RaycastParams.new()
-    local excl = {char, targetChar}
+    local excl = {}
+    if char then table.insert(excl, char) end
+    if targetChar then table.insert(excl, targetChar) end
     local gd = Workspace:FindFirstChild("GunDrop", true) if gd then table.insert(excl, gd) end
     params.FilterDescendantsInstances = excl
     params.FilterType = Enum.RaycastFilterType.Exclude
@@ -366,11 +369,9 @@ local function PerformSilentAimDirectly()
     local targetPos = GetLeadPos(aimPart)
     local origin = Camera.CFrame.Position
 
-    -- CORREÇÃO ANTI-PAREDE: bloqueia o tiro se houver parede no meio
-    if Config.WallCheck then
-        if not HasClearLineOfSight(origin, targetPos, char, targetChar) then
-            return false
-        end
+    -- ANTI-PAREDE SEMPRE ATIVO NO SILENT AIM DIRETO
+    if not HasClearLineOfSight(origin, targetPos, char, targetChar) then
+        return false
     end
 
     local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
@@ -397,7 +398,6 @@ local function PerformSilentAimDirectly()
     return shot
 end
 
--- Hook __namecall (Raycast) com checagem de parede antes de redirecionar
 local oldNamecall = nil
 local function SetupNamecallHook()
     if oldNamecall or not (hookmetamethod and getnamecallmethod and checkcaller) then return end
@@ -415,13 +415,7 @@ local function SetupNamecallHook()
                     if origin and args[3] and typeof(origin)=="Vector3" then
                         local dir = (hit.Position - origin)
                         if dir.Magnitude > 0 then
-                            -- ANTI-PAREDE no Raycast: só redireciona se a linha estiver limpa
-                            local params = RaycastParams.new()
-                            params.FilterDescendantsInstances = {LocalPlayer.Character, hit.Parent}
-                            params.FilterType = Enum.RaycastFilterType.Exclude
-                            params.IgnoreWater = true
-                            local check = Workspace:Raycast(origin, dir, params)
-                            if not check then
+                            if HasClearLineOfSight(origin, hit.Position, LocalPlayer.Character, hit.Parent) then
                                 args[3] = dir.Unit * 1000
                                 return oldNamecall(unpack(args))
                             end
@@ -861,7 +855,7 @@ local function CreateGhostPartOrig(cframe)
 end
 
 local function ToggleDesync()
-    PlayClick() -- CORRIGIDO
+    PlayClick()
     desync_on = not desync_on
     local character = LocalPlayer.Character
     if not character then return end
@@ -1379,9 +1373,9 @@ local function ApplyAutoPrankBomb(state)
 end
 
 -- =====================================================================
--- FIREFLIES (NOVO - VAGALUMES)
--- Estrutura baseada no Prank Bomb: ao clicar com o pote equipado,
--- a tampa (Lid/Cap/Tampa) vai direto para o pé do personagem.
+-- FIREFLIES CORRIGIDO (VAGALUMES)
+-- Detecta o item equipado e ao clicar/tocar na tela manda a tampa (Lid)
+-- direto para o pé do personagem. Funciona mesmo se a Lid já existir.
 -- =====================================================================
 local function IsFireflyItemName(name)
     local n = string.lower(tostring(name))
@@ -1396,72 +1390,75 @@ end
 local function MoveLidToFeet(lidPart)
     local char = LocalPlayer.Character
     if not char then return end
-    local root = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Humanoid")
+    local root = char:FindFirstChild("HumanoidRootPart")
     if not root then return end
-    local feetCFrame = root.CFrame * CFrame.new(0, -2.5, 0)
+    local feetCFrame = root.CFrame * CFrame.new(0, -2.7, 0)
     pcall(function()
-        if lidPart:IsA("BasePart") then
-            lidPart.CanCollide = false
-            lidPart.AssemblyLinearVelocity = Vector3.zero
-            lidPart.AssemblyAngularVelocity = Vector3.zero
-            lidPart.CFrame = feetCFrame
-        end
+        lidPart.CanCollide = false
+        lidPart.Anchored = false
+        lidPart.AssemblyLinearVelocity = Vector3.zero
+        lidPart.AssemblyAngularVelocity = Vector3.zero
+        lidPart.CFrame = feetCFrame
     end)
 end
 
-local firefliesClickConn = nil
+local function FindLidForPlayer()
+    local char = LocalPlayer.Character
+    if not char then return nil end
+    -- 1. Procura dentro da Tool equipada
+    local tool = char:FindFirstChildOfClass("Tool")
+    if tool and IsFireflyItemName(tool.Name) then
+        for _, d in ipairs(tool:GetDescendants()) do
+            if d:IsA("BasePart") and IsLidName(d.Name) then return d end
+        end
+        -- Se a tool tiver Handle e o modelo for simples, tenta achar qualquer parte com "lid" no nome
+        for _, d in ipairs(tool:GetDescendants()) do
+            if d:IsA("BasePart") and d.Name ~= "Handle" and d.Name ~= "Jar" and d.Name ~= "Pote" then
+                -- fallback: se tiver só uma parte além do handle, pode ser a tampa
+            end
+        end
+    end
+    -- 2. Procura no Workspace partes Lid ligadas ao player ou perto do personagem
+    local root = char:FindFirstChild("HumanoidRootPart")
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        if obj:IsA("BasePart") and IsLidName(obj.Name) then
+            local creator = obj:FindFirstChild("creator")
+            if creator and creator.Value == LocalPlayer then return obj end
+            if root and (obj.Position - root.Position).Magnitude < 12 then return obj end
+        end
+    end
+    return nil
+end
+
 local function ApplyFireflies(state)
-    -- Desconecta conexões antigas
     if firefliesConn then pcall(function() firefliesConn:Disconnect() end) firefliesConn = nil end
     if firefliesClickConn then pcall(function() firefliesClickConn:Disconnect() end) firefliesClickConn = nil end
-
     if not state then return end
 
-    -- Observa quando a tampa (Lid) ou o objeto do pote é criado/movido
-    firefliesConn = Workspace.DescendantAdded:Connect(function(obj)
-        if IsLidName(obj.Name) or (obj:IsA("BasePart") and IsFireflyItemName(obj.Name)) then
-            task.spawn(function()
-                task.wait(0.05)
-                local character = LocalPlayer.Character
-                if not character then return end
-                -- Verifica se o item é do jogador (equipado ou na mochila)
-                local isMine = obj:IsDescendantOf(character)
-                if not isMine then
-                    local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
-                    if bp and obj:IsDescendantOf(bp) then isMine = true end
-                end
-                -- Se tiver creator/dono, verifica também
-                local creator = obj:FindFirstChild("creator")
-                if creator and creator.Value == LocalPlayer then isMine = true end
-                if isMine and obj:IsA("BasePart") then
-                    MoveLidToFeet(obj)
-                end
-            end)
+    -- Loop de varredura: enquanto Fireflies ligado e item equipado, mantém a Lid no pé
+    firefliesConn = RunService.Heartbeat:Connect(function()
+        if not Config.Fireflies then return end
+        local char = LocalPlayer.Character
+        if not char then return end
+        local tool = char:FindFirstChildOfClass("Tool")
+        if tool and IsFireflyItemName(tool.Name) then
+            local lid = FindLidForPlayer()
+            if lid then
+                MoveLidToFeet(lid)
+            end
         end
     end)
 
-    -- Ao clicar/tocar na tela com o item de vagalumes equipado
+    -- Clique/toque na tela também dispara a movimentação
     firefliesClickConn = UserInputService.InputBegan:Connect(function(input, gp)
         if not Config.Fireflies then return end
         if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
         local char = LocalPlayer.Character
         if not char then return end
-        local equipped = char:FindFirstChildOfClass("Tool")
-        if not equipped then return end
-        if not IsFireflyItemName(equipped.Name) then return end
-
-        -- Procura a tampa dentro da tool ou no workspace perto do jogador
-        local lid = equipped:FindFirstChild("Lid", true) or equipped:FindFirstChild("Tampa", true) or equipped:FindFirstChild("Cap", true)
-        if not lid then
-            -- Procura em todo o workspace partes com nome Lid/Tampa/Cap ligadas ao player
-            for _, obj in ipairs(Workspace:GetDescendants()) do
-                if obj:IsA("BasePart") and IsLidName(obj.Name) then
-                    local creator = obj:FindFirstChild("creator")
-                    if creator and creator.Value == LocalPlayer then lid = obj break end
-                end
-            end
-        end
-        if lid and lid:IsA("BasePart") then
+        local tool = char:FindFirstChildOfClass("Tool")
+        if not tool or not IsFireflyItemName(tool.Name) then return end
+        local lid = FindLidForPlayer()
+        if lid then
             MoveLidToFeet(lid)
             CaduNotify("FIREFLIES", "Lid moved to feet!", 2)
         end
@@ -1685,7 +1682,7 @@ TitleLabel = Instance.new("TextLabel") TitleLabel.Parent=Sidebar TitleLabel.Size
 TitleLabel.BackgroundTransparency=1 TitleLabel.Text="CADU HUB" TitleLabel.TextColor3=Theme.Accent TitleLabel.Font=Enum.Font.GothamBlack TitleLabel.TextSize=17 TitleLabel.ZIndex=12
 
 local subLabel = Instance.new("TextLabel") subLabel.Parent=Sidebar subLabel.Size=UDim2.new(1,0,0,16) subLabel.Position=UDim2.new(0,0,0,40)
-subLabel.BackgroundTransparency=1 subLabel.Text="MM2 - v2.4.2" subLabel.TextColor3=Theme.TextDim subLabel.Font=Enum.Font.GothamSemibold subLabel.TextSize=11 subLabel.ZIndex=12
+subLabel.BackgroundTransparency=1 subLabel.Text="MM2 - v2.4.3" subLabel.TextColor3=Theme.TextDim subLabel.Font=Enum.Font.GothamSemibold subLabel.TextSize=11 subLabel.ZIndex=12
 
 local tabList = Instance.new("Frame") tabList.Size=UDim2.new(1,0,1,-120) tabList.Position=UDim2.new(0,0,0,62) tabList.BackgroundTransparency=1 tabList.Parent=Sidebar tabList.ZIndex=11
 local tabLayout = Instance.new("UIListLayout") tabLayout.Padding=UDim.new(0,5) tabLayout.SortOrder=Enum.SortOrder.LayoutOrder tabLayout.Parent=tabList
@@ -2059,8 +2056,8 @@ CreateSection(TabExtras, "Mundo / Visual")
 CreateToggle(TabExtras, "Fullbright (Luz Maxima)", Config.FullBright, function(v) Config.FullBright=v end)
 CreateToggle(TabExtras, "Show Round Timer", Config.ShowRoundTimer, function(v) Config.ShowRoundTimer=v ApplyShowRoundTimer(v) end)
 CreateToggle(TabExtras, "Disable Footstep Sounds", Config.DisableFootstep, function(v) Config.DisableFootstep=v ApplyDisableFootstep(v) end)
-CreateSection(TabExtras, "Fireflies (NOVO)")
-CreateToggle(TabExtras, "Fireflies (Vagalumes - Lid no Pé)", Config.Fireflies, function(v) Config.Fireflies=v ApplyFireflies(v) end)
+CreateSection(TabExtras, "Fireflies (Vagalumes)")
+CreateToggle(TabExtras, "Fireflies (Lid no Pé)", Config.Fireflies, function(v) Config.Fireflies=v ApplyFireflies(v) end)
 CreateSection(TabExtras, "Quick Actions")
 CreateButton(TabExtras, "RESET CHARACTER", function()
     local char = LocalPlayer.Character
@@ -2158,7 +2155,7 @@ end)
 
 local TabUpdates = CreateTab("UPDATES","")
 CreateSection(TabUpdates, "Ultimas Atualizacoes")
-CreateLabel(TabUpdates, "CADU HUB MM2 v2.4.2\n- Silent Aim com Anti-Parede melhorado (nao atira mais na parede)\n- Nova funcao Fireflies (Vagalumes) - Lid vai direto pro pé\n- Corrigido PlayClickSound no Desync\n- TeleportService adicionado no topo\n- Protecao extra no Backpack/KillAll\n- Hooks protegidos com pcall", Theme.Text)
+CreateLabel(TabUpdates, "CADU HUB MM2 v2.4.3\n- Fireflies corrigido (funciona ao clicar com o pote equipado, Lid vai pro pé)\n- Silent Aim Anti-Parede sempre ativo no aim direto e no hook\n- Corrigido PlayClick no Desync\n- TeleportService no topo\n- Protecao no Backpack/KillAll", Theme.Text)
 CreateLabel(TabUpdates, "Aviso: Gun Silent Aim foca 100% no Murderer. Knife Silent Aim foca no centro da tela. Use com moderacao.")
 
 local TabCredits = CreateTab("CREDITOS","")
@@ -2194,4 +2191,4 @@ task.spawn(function()
     end
 end)
 
-CaduNotify("CADU HUB MM2 v2.4.2", "Script carregado! Boa partida.", 4)
+CaduNotify("CADU HUB MM2 v2.4.3", "Script carregado! Boa partida.", 4)
